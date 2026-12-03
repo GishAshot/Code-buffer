@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<title>Визуализация распиновки: ДО и ПОСЛЕ перепайки верхнего разъёма</title>
+<title>Визуализация распиновки относительно нижнего разъёма (1..50)</title>
 <style>
   body { font-family: Segoe UI, Arial, sans-serif; margin: 16px; background: #f5f7fa; color: #222; }
   .toolbar {
@@ -25,7 +25,7 @@
   }
   svg { display: block; margin: 0 auto; }
   .pin-row { cursor: pointer; }
-  .wire { fill: none; stroke-width: 2.2; transition: opacity 0.12s, stroke-width 0.12s; cursor: pointer; }
+  .wire { fill: none; stroke-width: 2.3; transition: opacity 0.12s, stroke-width 0.12s; cursor: pointer; }
   .dimmed { opacity: 0.08 !important; }
   .highlighted { opacity: 1 !important; stroke-width: 4.5 !important; }
   .pin-hl rect { stroke: #000 !important; stroke-width: 2 !important; }
@@ -37,9 +37,9 @@
 <body>
 
 <div class="toolbar">
-  <button id="btn-after" class="active" onclick="setMode('after')">ПОСЛЕ перепайки (как сейчас)</button>
-  <button id="btn-before-top" onclick="setMode('before_top')">ДО перепайки (верх был развёрнут 1↔51)</button>
-  <button id="btn-table" onclick="setMode('table')">Выровнено по таблице</button>
+  <button id="btn-after" class="active" onclick="setMode('after')">ПОСЛЕ перепайки (верх развёрнут 51..1 ↔ низ 1..50)</button>
+  <button id="btn-before" onclick="setMode('before')">ДО перепайки (верх стоял 1..51 ↔ низ 1..50)</button>
+  <button id="btn-numbers" onclick="setMode('numbers')">Оба по возрастанию (1..51 ↔ 1..50)</button>
   <label><input type="checkbox" id="hideGnd" onchange="render()"> Скрыть GND</label>
   <label><input type="checkbox" id="hideNc" onchange="render()"> Скрыть NC</label>
   <label><input type="checkbox" id="onlyYellow" onchange="render()"> Только жёлтые пары</label>
@@ -136,8 +136,8 @@ function setMode(m) {
   lockedWireIdx = null;
   document.querySelectorAll('.toolbar button').forEach(b => b.classList.remove('active'));
   if (m === 'after') document.getElementById('btn-after').classList.add('active');
-  if (m === 'before_top') document.getElementById('btn-before-top').classList.add('active');
-  if (m === 'table') document.getElementById('btn-table').classList.add('active');
+  if (m === 'before') document.getElementById('btn-before').classList.add('active');
+  if (m === 'numbers') document.getElementById('btn-numbers').classList.add('active');
   render();
 }
 
@@ -161,10 +161,9 @@ function svgEl(tag, attrs, text) {
   return el;
 }
 
-// Получаем текущие соединения [topPin, botPin, isYellow]
 function getConnections() {
   return rows.map(r => {
-    const tp = (mode === 'before_top') ? (52 - r[0]) : r[0];
+    const tp = (mode === 'before') ? (52 - r[0]) : r[0];
     return { tp, bp: r[2], yellow: r[4] };
   });
 }
@@ -181,24 +180,26 @@ function render() {
   const leftX = 40, leftW = 240;
   const rightX = 860, rightW = 240;
 
-  const leftTitle = mode === 'before_top' ? 'Плата СВЕРХУ (1..51) — ДО перепайки (1↔51)' : 'Плата СВЕРХУ (однорядный, 1..51)';
-  const rightTitle = mode === 'table' ? 'Плата СНИЗУ — по таблице' : 'Плата СНИЗУ (двухрядный, 1..50)';
+  const leftTitle = mode === 'after' ? 'Плата СВЕРХУ (развёрнута 51..1)' :
+                    mode === 'before' ? 'Плата СВЕРХУ ДО разворота (1..51)' :
+                    'Плата СВЕРХУ (1..51 по порядку)';
+  const rightTitle = 'Плата СНИЗУ (1..50, фиксирована)';
 
   svg.appendChild(svgEl('text', {x: leftX + leftW/2, y: 28, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold'}, leftTitle));
   svg.appendChild(svgEl('text', {x: rightX + rightW/2, y: 28, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold'}, rightTitle));
 
   svg.appendChild(svgEl('rect', {x: leftX-6, y: startY-8, width: leftW+12, height: 51*rowH+12, rx: 8, fill: '#f1f5f9', stroke: '#94a3b8', 'stroke-width': 1.5}));
-  svg.appendChild(svgEl('rect', {x: rightX-6, y: startY-8, width: rightW+12, height: 51*rowH+12, rx: 8, fill: '#f1f5f9', stroke: '#94a3b8', 'stroke-width': 1.5}));
+  svg.appendChild(svgEl('rect', {x: rightX-6, y: startY-8 + rowH, width: rightW+12, height: 50*rowH+12, rx: 8, fill: '#f1f5f9', stroke: '#94a3b8', 'stroke-width': 1.5}));
 
   const topYMap = {}, botYMap = {};
-  if (mode === 'table') {
-    rows.forEach((r, idx) => {
-      topYMap[r[0]] = startY + idx * rowH;
-      if (r[2] !== null) botYMap[r[2]] = startY + idx * rowH;
-    });
-  } else {
-    for (let p = 1; p <= 51; p++) topYMap[p] = startY + (p - 1) * rowH;
-    for (let p = 1; p <= 50; p++) botYMap[p] = startY + (p - 1) * rowH;
+  for (let p = 1; p <= 51; p++) {
+    // В ПОСЛЕ левый разъём развёрнут (51 наверху, 1 внизу); в ДО и в числах 1 наверху, 51 внизу
+    const visualRow = (mode === 'after') ? (51 - p) : (p - 1);
+    topYMap[p] = startY + visualRow * rowH;
+  }
+  // Правый разъём ВСЕГДА 1..50 по порядку (смещён на 1 строку вниз, чтобы 1 стоял ровно напротив 50)
+  for (let p = 1; p <= 50; p++) {
+    botYMap[p] = startY + p * rowH;
   }
 
   const conns = getConnections();
@@ -213,7 +214,7 @@ function render() {
   svg.appendChild(gWires);
   svg.appendChild(gPins);
 
-  // Левые пины (1..51)
+  // Левые пины
   for (let tp = 1; tp <= 51; tp++) {
     const info = topFixed[tp];
     const yL = topYMap[tp];
@@ -235,7 +236,7 @@ function render() {
     gL.onclick = () => { lockedWireIdx = (lockedWireIdx === cIdx ? null : cIdx); if (lockedWireIdx === null) clearHighlight(); else highlight(cIdx); };
   }
 
-  // Правые пины (1..50)
+  // Правые пины (всегда 1..50 сверху вниз)
   for (let bp = 1; bp <= 50; bp++) {
     const info = botFixed[bp];
     const yR = botYMap[bp];
