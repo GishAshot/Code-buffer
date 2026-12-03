@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<title>Визуализация распиновки: ДО и ПОСЛЕ перепайки</title>
+<title>Визуализация распиновки: ДО и ПОСЛЕ перепайки верхнего разъёма</title>
 <style>
   body { font-family: Segoe UI, Arial, sans-serif; margin: 16px; background: #f5f7fa; color: #222; }
   .toolbar {
@@ -37,9 +37,8 @@
 <body>
 
 <div class="toolbar">
-  <button id="btn-after" class="active" onclick="setMode('after')">ПОСЛЕ перепайки (реальная схема)</button>
-  <button id="btn-before-flip" onclick="setMode('before_flip')">ДО перепайки (разворот 1↔50)</button>
-  <button id="btn-before-pair" onclick="setMode('before_pair')">ДО перепайки (разворот по парам 1,2↔49,50)</button>
+  <button id="btn-after" class="active" onclick="setMode('after')">ПОСЛЕ перепайки (как сейчас)</button>
+  <button id="btn-before-top" onclick="setMode('before_top')">ДО перепайки (верх был развёрнут 1↔51)</button>
   <button id="btn-table" onclick="setMode('table')">Выровнено по таблице</button>
   <label><input type="checkbox" id="hideGnd" onchange="render()"> Скрыть GND</label>
   <label><input type="checkbox" id="hideNc" onchange="render()"> Скрыть NC</label>
@@ -63,7 +62,7 @@
   <div class="leg-item"><div class="leg-color" style="background:#ea580c"></div> D MISO</div>
   <div class="leg-item"><div class="leg-color" style="background:#16a34a"></div> D LDAC</div>
   <div class="leg-item"><div class="leg-color" style="background:#d97706"></div> D CLK / SS</div>
-  <div class="leg-item"><span style="background:#fef08a;padding:1px 6px;border:1px solid #eab308;border-radius:3px;">Жёлтый фон</span> — переставленные пары из таблицы</div>
+  <div class="leg-item"><span style="background:#fef08a;padding:1px 6px;border:1px solid #eab308;border-radius:3px;">Жёлтый фон</span> — нестандартно переставленные пары из таблицы</div>
 </div>
 
 <script>
@@ -122,22 +121,22 @@ const rows = [
   [2,  "GND",       50, "GND",        false]
 ];
 
-// Фиксированная карта сигналов нижнего разъёма: номер пина (1..50) -> его неизменный сигнал
+const topFixed = {};
 const botFixed = {};
-rows.forEach((r, idx) => {
-  if (r[2] !== null) botFixed[r[2]] = { sig: r[3], yellow: r[4], afterRowIdx: idx };
+rows.forEach((r) => {
+  topFixed[r[0]] = { sig: r[1], yellow: r[4] };
+  if (r[2] !== null) botFixed[r[2]] = { sig: r[3], yellow: r[4] };
 });
 
 let mode = 'after';
-let lockedRowIdx = null;
+let lockedWireIdx = null;
 
 function setMode(m) {
   mode = m;
-  lockedRowIdx = null;
+  lockedWireIdx = null;
   document.querySelectorAll('.toolbar button').forEach(b => b.classList.remove('active'));
   if (m === 'after') document.getElementById('btn-after').classList.add('active');
-  if (m === 'before_flip') document.getElementById('btn-before-flip').classList.add('active');
-  if (m === 'before_pair') document.getElementById('btn-before-pair').classList.add('active');
+  if (m === 'before_top') document.getElementById('btn-before-top').classList.add('active');
   if (m === 'table') document.getElementById('btn-table').classList.add('active');
   render();
 }
@@ -162,17 +161,12 @@ function svgEl(tag, attrs, text) {
   return el;
 }
 
-// На какой ФИКСИРОВАННЫЙ номер пина снизу попадал сигнал в выбранном режиме
-function getTargetBotPin(pinAfter) {
-  if (pinAfter === null) return null;
-  if (mode === 'after' || mode === 'table') return pinAfter;
-  if (mode === 'before_flip') return 51 - pinAfter;
-  if (mode === 'before_pair') {
-    const pairIdx = Math.floor((pinAfter - 1) / 2);
-    const inPair = (pinAfter - 1) % 2;
-    return (24 - pairIdx) * 2 + 1 + inPair;
-  }
-  return pinAfter;
+// Получаем текущие соединения [topPin, botPin, isYellow]
+function getConnections() {
+  return rows.map(r => {
+    const tp = (mode === 'before_top') ? (52 - r[0]) : r[0];
+    return { tp, bp: r[2], yellow: r[4] };
+  });
 }
 
 function render() {
@@ -183,25 +177,20 @@ function render() {
   const onlyYellow = document.getElementById('onlyYellow').checked;
   const colorMismatch = document.getElementById('colorMismatch').checked;
 
-  const rowH = 26;
-  const startY = 55;
+  const rowH = 26, startY = 55;
   const leftX = 40, leftW = 240;
   const rightX = 860, rightW = 240;
 
-  svg.appendChild(svgEl('text', {x: leftX + leftW/2, y: 28, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold'},
-    'Плата СВЕРХУ (1..51, фикс. сигналы)'));
-  const rightTitle = mode === 'after' ? 'Плата СНИЗУ (1..50) — ПОСЛЕ перепайки' :
-                     mode === 'before_flip' ? 'Плата СНИЗУ (1..50) — ДО перепайки (1↔50)' :
-                     mode === 'before_pair' ? 'Плата СНИЗУ (1..50) — ДО перепайки (по парам)' :
-                     'Плата СНИЗУ — по таблице';
+  const leftTitle = mode === 'before_top' ? 'Плата СВЕРХУ (1..51) — ДО перепайки (1↔51)' : 'Плата СВЕРХУ (однорядный, 1..51)';
+  const rightTitle = mode === 'table' ? 'Плата СНИЗУ — по таблице' : 'Плата СНИЗУ (двухрядный, 1..50)';
+
+  svg.appendChild(svgEl('text', {x: leftX + leftW/2, y: 28, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold'}, leftTitle));
   svg.appendChild(svgEl('text', {x: rightX + rightW/2, y: 28, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 'bold'}, rightTitle));
 
   svg.appendChild(svgEl('rect', {x: leftX-6, y: startY-8, width: leftW+12, height: 51*rowH+12, rx: 8, fill: '#f1f5f9', stroke: '#94a3b8', 'stroke-width': 1.5}));
   svg.appendChild(svgEl('rect', {x: rightX-6, y: startY-8, width: rightW+12, height: 51*rowH+12, rx: 8, fill: '#f1f5f9', stroke: '#94a3b8', 'stroke-width': 1.5}));
 
-  const topYMap = {};
-  const botYMap = {};
-
+  const topYMap = {}, botYMap = {};
   if (mode === 'table') {
     rows.forEach((r, idx) => {
       topYMap[r[0]] = startY + idx * rowH;
@@ -212,72 +201,48 @@ function render() {
     for (let p = 1; p <= 50; p++) botYMap[p] = startY + (p - 1) * rowH;
   }
 
+  const conns = getConnections();
+  const topToConnIdx = {}, botToConnIdx = {};
+  conns.forEach((c, idx) => {
+    topToConnIdx[c.tp] = idx;
+    if (c.bp !== null) botToConnIdx[c.bp] = idx;
+  });
+
   const gWires = svgEl('g');
   const gPins = svgEl('g');
   svg.appendChild(gWires);
   svg.appendChild(gPins);
 
-  // Обратная карта: к какому rowIdx подключен сейчас каждый нижний пин (bp)
-  const botToRowIdx = {};
-  rows.forEach((r, idx) => {
-    const bp = getTargetBotPin(r[2]);
-    if (bp !== null) botToRowIdx[bp] = idx;
-  });
+  // Левые пины (1..51)
+  for (let tp = 1; tp <= 51; tp++) {
+    const info = topFixed[tp];
+    const yL = topYMap[tp];
+    const col = sigColor(info.sig);
+    const cIdx = topToConnIdx[tp];
 
-  // 1. Левый разъём (Плата Сверху) + провода
-  rows.forEach((r, idx) => {
-    const topPin = r[0], topSig = r[1], targetBotPin = getTargetBotPin(r[2]), isYellow = r[4];
-    const yL = topYMap[topPin];
-    const col = sigColor(topSig);
-
-    const gL = svgEl('g', {class: 'pin-row', 'data-idx': idx});
+    const gL = svgEl('g', {class: 'pin-row', 'data-idx': cIdx});
     gL.appendChild(svgEl('rect', {
       x: leftX, y: yL, width: leftW, height: rowH - 3, rx: 4,
-      fill: isYellow ? '#fef08a' : '#ffffff', stroke: isYellow ? '#eab308' : '#cbd5e1'
+      fill: info.yellow ? '#fef08a' : '#ffffff', stroke: info.yellow ? '#eab308' : '#cbd5e1'
     }));
     gL.appendChild(svgEl('rect', {x: leftX + leftW - 36, y: yL, width: 36, height: rowH - 3, rx: 4, fill: col}));
-    gL.appendChild(svgEl('text', {x: leftX + leftW - 18, y: yL + 16, 'text-anchor': 'middle', fill: '#fff', 'font-size': 12, 'font-weight': 'bold'}, topPin));
-    gL.appendChild(svgEl('text', {x: leftX + 10, y: yL + 16, fill: '#0f172a', 'font-size': 12, 'font-weight': '600'}, topSig));
+    gL.appendChild(svgEl('text', {x: leftX + leftW - 18, y: yL + 16, 'text-anchor': 'middle', fill: '#fff', 'font-size': 12, 'font-weight': 'bold'}, tp));
+    gL.appendChild(svgEl('text', {x: leftX + 10, y: yL + 16, fill: '#0f172a', 'font-size': 12, 'font-weight': '600'}, info.sig));
     gPins.appendChild(gL);
 
-    gL.onmouseenter = () => highlight(idx);
-    gL.onmouseleave = () => { if (lockedRowIdx === null) clearHighlight(); else highlight(lockedRowIdx); };
-    gL.onclick = () => { lockedRowIdx = (lockedRowIdx === idx ? null : idx); if (lockedRowIdx === null) clearHighlight(); else highlight(idx); };
+    gL.onmouseenter = () => highlight(cIdx);
+    gL.onmouseleave = () => { if (lockedWireIdx === null) clearHighlight(); else highlight(lockedWireIdx); };
+    gL.onclick = () => { lockedWireIdx = (lockedWireIdx === cIdx ? null : cIdx); if (lockedWireIdx === null) clearHighlight(); else highlight(cIdx); };
+  }
 
-    const show = !(hideGnd && topSig === "GND") && !(hideNc && topSig === "NC") && !(onlyYellow && !isYellow);
-    if (targetBotPin !== null && show) {
-      const yR = botYMap[targetBotPin];
-      const x1 = leftX + leftW, y1 = yL + (rowH - 3)/2;
-      const x2 = rightX, y2 = yR + (rowH - 3)/2;
-      const cx1 = x1 + 220, cx2 = x2 - 220;
-
-      const actualBotSig = botFixed[targetBotPin].sig;
-      const isMatch = (topSig === actualBotSig);
-      const wireStroke = colorMismatch ? (isMatch ? "#16a34a" : "#dc2626") : col;
-
-      const path = svgEl('path', {
-        d: `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`,
-        class: 'wire',
-        'data-idx': idx,
-        stroke: wireStroke,
-        'stroke-dasharray': topSig === 'NC' ? '4,4' : 'none',
-        opacity: isYellow ? '0.95' : '0.75'
-      });
-      path.onmouseenter = () => highlight(idx);
-      path.onmouseleave = () => { if (lockedRowIdx === null) clearHighlight(); else highlight(lockedRowIdx); };
-      path.onclick = () => { lockedRowIdx = (lockedRowIdx === idx ? null : idx); if (lockedRowIdx === null) clearHighlight(); else highlight(idx); };
-      gWires.appendChild(path);
-    }
-  });
-
-  // 2. Правый разъём (Плата Снизу — подписи ВСЕГДА привязаны к 1..50!)
+  // Правые пины (1..50)
   for (let bp = 1; bp <= 50; bp++) {
     const info = botFixed[bp];
     const yR = botYMap[bp];
     const col = sigColor(info.sig);
-    const connectedRowIdx = botToRowIdx[bp];
+    const cIdx = botToConnIdx[bp];
 
-    const gR = svgEl('g', {class: 'pin-row', 'data-idx': connectedRowIdx});
+    const gR = svgEl('g', {class: 'pin-row', 'data-idx': cIdx});
     gR.appendChild(svgEl('rect', {
       x: rightX, y: yR, width: rightW, height: rowH - 3, rx: 4,
       fill: info.yellow ? '#fef08a' : '#ffffff', stroke: info.yellow ? '#eab308' : '#cbd5e1'
@@ -287,15 +252,45 @@ function render() {
     gR.appendChild(svgEl('text', {x: rightX + 46, y: yR + 16, fill: '#0f172a', 'font-size': 12, 'font-weight': '600'}, info.sig));
     gPins.appendChild(gR);
 
-    gR.onmouseenter = () => highlight(connectedRowIdx);
-    gR.onmouseleave = () => { if (lockedRowIdx === null) clearHighlight(); else highlight(lockedRowIdx); };
-    gR.onclick = () => { lockedRowIdx = (lockedRowIdx === connectedRowIdx ? null : connectedRowIdx); if (lockedRowIdx === null) clearHighlight(); else highlight(connectedRowIdx); };
+    gR.onmouseenter = () => highlight(cIdx);
+    gR.onmouseleave = () => { if (lockedWireIdx === null) clearHighlight(); else highlight(lockedWireIdx); };
+    gR.onclick = () => { lockedWireIdx = (lockedWireIdx === cIdx ? null : cIdx); if (lockedWireIdx === null) clearHighlight(); else highlight(cIdx); };
   }
+
+  // Линии
+  conns.forEach((c, idx) => {
+    const topSig = topFixed[c.tp].sig;
+    const botSig = c.bp === null ? '—' : botFixed[c.bp].sig;
+    const show = !(hideGnd && topSig === "GND" && botSig === "GND") &&
+                 !(hideNc && topSig === "NC" && botSig === "NC") &&
+                 !(onlyYellow && !c.yellow);
+
+    if (c.bp !== null && show) {
+      const y1 = topYMap[c.tp] + (rowH - 3)/2;
+      const y2 = botYMap[c.bp] + (rowH - 3)/2;
+      const x1 = leftX + leftW, x2 = rightX;
+      const isMatch = (topSig === botSig);
+      const wireStroke = colorMismatch ? (isMatch ? "#16a34a" : "#dc2626") : sigColor(botSig);
+
+      const path = svgEl('path', {
+        d: `M ${x1} ${y1} C ${x1+220} ${y1}, ${x2-220} ${y2}, ${x2} ${y2}`,
+        class: 'wire',
+        'data-idx': idx,
+        stroke: wireStroke,
+        'stroke-dasharray': (topSig === 'NC' && botSig === 'NC') ? '4,4' : 'none',
+        opacity: c.yellow ? '0.95' : '0.75'
+      });
+      path.onmouseenter = () => highlight(idx);
+      path.onmouseleave = () => { if (lockedWireIdx === null) clearHighlight(); else highlight(lockedWireIdx); };
+      path.onclick = () => { lockedWireIdx = (lockedWireIdx === idx ? null : idx); if (lockedWireIdx === null) clearHighlight(); else highlight(idx); };
+      gWires.appendChild(path);
+    }
+  });
 }
 
 function highlight(idx) {
-  const r = rows[idx];
-  const bp = getTargetBotPin(r[2]);
+  const c = getConnections()[idx];
+  const topSig = topFixed[c.tp].sig;
   document.querySelectorAll('.wire').forEach(el => {
     el.classList.toggle('highlighted', Number(el.dataset.idx) === idx);
     el.classList.toggle('dimmed', Number(el.dataset.idx) !== idx);
@@ -304,13 +299,13 @@ function highlight(idx) {
     el.classList.toggle('pin-hl', Number(el.dataset.idx) === idx);
   });
 
-  if (bp === null) {
-    document.getElementById('info').textContent = `Верхний пин ${r[0]} [${r[1]}]  ═══►  Не подключен (—)`;
+  if (c.bp === null) {
+    document.getElementById('info').textContent = `Верхний пин ${c.tp} [${topSig}]  ═══►  Не подключен (—)`;
   } else {
-    const actualBotSig = botFixed[bp].sig;
-    const status = (r[1] === actualBotSig) ? '✔ СОВПАДАЕТ' : '❌ ОШИБКА (НЕСОВПАДЕНИЕ СИГНАЛОВ!)';
+    const botSig = botFixed[c.bp].sig;
+    const status = (topSig === botSig) ? '✔ СОВПАДАЕТ' : '❌ ОШИБКА (НЕСОВПАДЕНИЕ СИГНАЛОВ!)';
     document.getElementById('info').textContent =
-      `Верхний пин ${r[0]} [${r[1]}]  ═══►  Нижний пин ${bp} [${actualBotSig}]   |   ${status}`;
+      `Верхний пин ${c.tp} [${topSig}]  ═══►  Нижний пин ${c.bp} [${botSig}]   |   ${status}`;
   }
 }
 
