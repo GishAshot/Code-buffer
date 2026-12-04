@@ -1,7 +1,7 @@
 clear t;
 t = tcpclient("192.168.1.101", 45678, "Timeout", 3);
 while true
-    for s = 3:5
+    for s = 0:11
         writeline(t, sprintf('{"SPI":%d,"Chip_ID":0,"Channel":0,"Amplitude":31,"Phase":63,"LDAC":1}', s));
     end
 end
