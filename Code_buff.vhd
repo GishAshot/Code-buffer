@@ -1,3 +1,2 @@
-clear t;
-t = tcpclient("192.168.1.101", 45678, "Timeout", 3);
-writeline(t, '{"SPI":3,"Chip_ID":0,"Channel":1,"Request":"Amplitude_Phase"}');
+if (strcmp(string(app.DropDown_SPI.Value), string(jsonStuct.SPI)) && ...
+    strcmp(string(app.DropDown_Chip_ID.Value), string(jsonStuct.Chip_ID)))
