@@ -1,42 +1,43 @@
 clear t;
-disp("Подключение к плате...");
 t = tcpclient("192.168.1.101", 45678, "Timeout", 3);
 while t.NumBytesAvailable > 0, readline(t); end
 
-disp(">>> СТАРТ ТОТАЛЬНОГО СКАНИРОВАНИЯ ВСЕХ ЛИНИЙ И ЧИПОВ <<<");
+disp(">>> ЖЕСТКИЙ ПОИСК РЕАЛЬНОГО ЧИПА (Ампл 25, Фаза 45) <<<");
 
-total_found = 0;
+found = false;
 
 for s = 0:11          % Линии SPI: 0..11
-    disp(sprintf("--- Проверка линии SPI: %d ---", s));
-    for c = 0:15      % Адреса Chip_ID: 0..15
+    fprintf("Линия SPI %d... ", s);
+    for c = 0:15      % Chip_ID: 0..15
         for ch = 0:7  % Каналы: 0..7
             
-            % 1. Отправляем команду записи: Канал ch, Ампл 25, Фаза 45
-            cmd_write = sprintf('{"SPI":%d,"Chip_ID":%d,"Channel":%d,"Amplitude":25,"Phase":45,"LDAC":1}', s, c, ch);
-            writeline(t, cmd_write);
-            pause(0.003);
+            % 1. Запись
+            writeline(t, sprintf('{"SPI":%d,"Chip_ID":%d,"Channel":%d,"Amplitude":25,"Phase":45,"LDAC":1}', s, c, ch));
+            pause(0.002);
             
-            % 2. Отправляем запрос чтения
-            cmd_read = sprintf('{"SPI":%d,"Chip_ID":%d,"Channel":%d,"Request":"Amplitude_Phase"}', s, c, ch);
-            writeline(t, cmd_read);
-            pause(0.005);
+            % 2. Чтение
+            writeline(t, sprintf('{"SPI":%d,"Chip_ID":%d,"Channel":%d,"Request":"Amplitude_Phase"}', s, c, ch));
+            pause(0.004);
             
-            % 3. Проверяем ответ
+            % 3. Проверка строго на 25 и 45
             while t.NumBytesAvailable > 0
                 r = readline(t);
-                % Если ответ НЕ нулевой и НЕ пустой:
-                if ~contains(r, '"Amplitude":0,"Phase":0') && contains(r, '"Amplitude"')
-                    disp("******************************************************");
-                    disp(sprintf("!!! НАЙДЕН РАБОЧИЙ ЧИП на SPI %d, Chip_ID %d, Канал %d !!!", s, c, ch));
+                if contains(r, '"Amplitude":25') && contains(r, '"Phase":45')
+                    fprintf("\n==================================================\n");
+                    fprintf(">>> БИНГО! ЭТО РЕАЛЬНЫЙ ЧИП: SPI %d, Chip_ID %d, Канал %d <<<\n", s, c, ch);
                     disp("ОТВЕТ: " + r);
-                    disp("******************************************************");
-                    total_found = total_found + 1;
+                    fprintf("==================================================\n");
+                    found = true;
                 end
             end
             
         end
     end
+    fprintf("проверено.\n");
 end
 
-disp(sprintf(">>> СКАНИРОВАНИЕ ОКОНЧЕНО! Найдено живых ответов: %d <<<", total_found));
+if ~found
+    disp(">>> РЕЗУЛЬТАТ: Ни один чип не подтвердил запись 25/45. Все чипы молчат. <<<");
+else
+    disp(">>> РЕЗУЛЬТАТ: Настоящие чипы найдены! <<<");
+end
